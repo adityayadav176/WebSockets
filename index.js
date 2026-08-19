@@ -1,57 +1,128 @@
-import { Server } from "socket.io";
-import { createServer } from "node:http";
 import express from "express";
+import { createServer } from "node:http";
+import { Server } from "socket.io";
 
 const app = express();
 const server = createServer(app);
 
+const PORT = 3000;
 const ROOM = "group";
 
 const io = new Server(server, {
-    cors: {
-        origin: "http://localhost:5173",
-        methods: ["GET", "POST"],
-    },
+  cors: {
+    origin: "http://localhost:5173",
+    methods: ["GET", "POST"],
+  },
 });
 
 io.on("connection", (socket) => {
-    console.log("a user connected:", socket.id);
+  console.log("Connected:", socket.id);
 
-    socket.on("joinRoom", (userName) => {
-        if (!userName || typeof userName !== "string") return;
+  // =========================
+  // JOIN ROOM
+  // =========================
 
-        socket.join(ROOM);
+  socket.on("joinRoom", (userName) => {
+    if (
+      typeof userName !== "string" ||
+      !userName.trim()
+    ) {
+      return;
+    }
 
-        console.log(`${userName} joined the room`);
+    const name = userName.trim();
 
-        // Notify everyone except the new user
-        socket.to(ROOM).emit("roomNotice", userName);
-    });
+    socket.userName = name;
+    socket.join(ROOM);
 
-    socket.on("chatMessage", (msg) => {
-        if (!msg || typeof msg !== "string") return;
+    console.log(`${name} joined the room`);
 
-        // Send to everyone except sender
-        socket.to(ROOM).emit("chatMessage", msg);
-    });
+    // Tell everyone else that this user joined
+    socket.to(ROOM).emit("roomNotice", name);
+  });
 
-    socket.on("typing", (userName) => {
-        socket.to(ROOM).emit("typing", userName);
-    });
+  // =========================
+  // CHAT MESSAGE
+  // =========================
 
-    socket.on("stopTyping", (userName) => {
-        socket.to(ROOM).emit("stopTyping", userName);
-    });
+  socket.on("chatMessage", (msg) => {
 
-    socket.on("disconnect", () => {
-        console.log("user disconnected:", socket.id);
-    });
+    if (!msg || typeof msg !== "object") {
+      return;
+    }
+
+    if (
+      typeof msg.user !== "string" ||
+      typeof msg.text !== "string"
+    ) {
+      return;
+    }
+
+    const newMessage = {
+      user: msg.user,
+      text: msg.text,
+      time: msg.time || new Date().toISOString(),
+    };
+
+    // IMPORTANT:
+    // Send message to everyone EXCEPT sender
+    socket.to(ROOM).emit(
+      "chatMessage",
+      newMessage
+    );
+  });
+
+  // =========================
+  // TYPING
+  // =========================
+
+  socket.on("typing", (userName) => {
+    if (!userName) return;
+
+    socket.to(ROOM).emit(
+      "typing",
+      userName
+    );
+  });
+
+  // =========================
+  // STOP TYPING
+  // =========================
+
+  socket.on("stopTyping", (userName) => {
+    if (!userName) return;
+
+    socket.to(ROOM).emit(
+      "stopTyping",
+      userName
+    );
+  });
+
+  // =========================
+  // DISCONNECT
+  // =========================
+
+  socket.on("disconnect", () => {
+    console.log(
+      ` ${socket.userName || "User"} disconnected`
+    );
+  });
 });
+
+// =========================
+// TEST ROUTE
+// =========================
 
 app.get("/", (req, res) => {
-    res.send("<h1>Hello World</h1>");
+  res.send("Socket.IO chat server is running ");
 });
 
-server.listen(3000, () => {
-    console.log("server running at http://localhost:3000");
+// =========================
+// START SERVER
+// =========================
+
+server.listen(PORT, () => {
+  console.log(
+    ` Server running at http://localhost:${PORT}`
+  );
 });
